@@ -1,9 +1,10 @@
--- FpsMenu — Loadstring (Login + Menú Principal + F1 Toggle en PC)
+-- FpsMenu — Loadstring (Login + Menú Principal + Arrastrable + F1 Toggle + Silent + Skeletons)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 local playerGui = player:WaitForChild("PlayerGui")
 
 if playerGui:FindFirstChild("FpsMenuMobile") then
@@ -18,6 +19,52 @@ gui.Parent = playerGui
 local function getCharParts()
 	local char = player.Character or player.CharacterAdded:Wait()
 	return char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart"), char
+end
+
+-- Función para hacer cualquier marco arrastrable (PC y móvil)
+local function makeDraggable(frame, dragHandle)
+	local handle = dragHandle or frame
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	local function updatePosition(input)
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+			dragInput = input
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			updatePosition(input)
+		end
+	end)
 end
 
 -- ================= LOGIN =================
@@ -88,15 +135,17 @@ local statusNote = Instance.new("TextLabel")
 statusNote.Size = UDim2.new(1, -28, 0, 18)
 statusNote.Position = UDim2.fromOffset(14, 199)
 statusNote.BackgroundTransparency = 1
-statusNote.Text = "Toca Login para abrir el menú (F1 en PC)"
+statusNote.Text = "Arrastra la ventana · F1 en PC"
 statusNote.TextColor3 = Color3.fromRGB(130, 130, 140)
 statusNote.TextSize = 11
 statusNote.Font = Enum.Font.Gotham
 statusNote.Parent = loginFrame
 
+makeDraggable(loginFrame, loginTitle)
+
 -- ================= MENÚ PRINCIPAL =================
 local menuFrame = Instance.new("Frame")
-menuFrame.Size = UDim2.fromOffset(470, 295)
+menuFrame.Size = UDim2.fromOffset(470, 355)
 menuFrame.Position = UDim2.fromScale(0.5, 0.5)
 menuFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 menuFrame.BackgroundColor3 = Color3.fromRGB(17, 17, 20)
@@ -139,6 +188,10 @@ clientLbl.Font = Enum.Font.GothamMedium
 clientLbl.TextXAlignment = Enum.TextXAlignment.Left
 clientLbl.Parent = sidebar
 
+-- Permite arrastrar el menú completo desde la barra lateral o el título
+makeDraggable(menuFrame, sidebar)
+makeDraggable(menuFrame, logoLbl)
+
 local scroll = Instance.new("ScrollingFrame")
 scroll.Size = UDim2.new(1, -148, 1, -20)
 scroll.Position = UDim2.fromOffset(140, 10)
@@ -155,131 +208,4 @@ listLayout.Padding = UDim.new(0, 8)
 listLayout.Parent = scroll
 
 local pad = Instance.new("UIPadding")
-pad.PaddingTop = UDim.new(0, 10)
-pad.PaddingLeft = UDim.new(0, 10)
-pad.PaddingRight = UDim.new(0, 10)
-pad.PaddingBottom = UDim.new(0, 10)
-pad.Parent = scroll
-
-local function createToggleBtn(labelText, onToggle)
-	local state = false
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 36)
-	btn.BackgroundColor3 = Color3.fromRGB(32, 32, 39)
-	btn.TextColor3 = Color3.fromRGB(235, 235, 240)
-	btn.Text = labelText .. ": OFF"
-	btn.TextSize = 13
-	btn.Font = Enum.Font.GothamMedium
-	btn.BorderSizePixel = 0
-	btn.Parent = scroll
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-	local function setState(newState)
-		state = newState
-		btn.Text = labelText .. (state and ": ON" or ": OFF")
-		btn.BackgroundColor3 = state and Color3.fromRGB(165, 32, 32) or Color3.fromRGB(32, 32, 39)
-	end
-
-	btn.MouseButton1Click:Connect(function()
-		setState(not state)
-		onToggle(state)
-	end)
-
-	return setState
-end
-
-local function createActionBtn(labelText, onClick)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 36)
-	btn.BackgroundColor3 = Color3.fromRGB(32, 32, 39)
-	btn.TextColor3 = Color3.fromRGB(235, 235, 240)
-	btn.Text = labelText
-	btn.TextSize = 13
-	btn.Font = Enum.Font.GothamMedium
-	btn.BorderSizePixel = 0
-	btn.Parent = scroll
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-	btn.MouseButton1Click:Connect(function()
-		onClick(btn)
-	end)
-end
-
--- Funciones
-local isLoggedIn = false
-local fastRunEnabled = false
-local noclipEnabled = false
-local noclipSpeed = 35
-local setNoclipUI
-
-createActionBtn("Apply Health", function(btn)
-	local hum = getCharParts()
-	if hum then
-		hum.Health = hum.MaxHealth
-		btn.Text = "Apply Health (OK)"
-		task.delay(1, function() btn.Text = "Apply Health" end)
-	end
-end)
-
-createToggleBtn("Fast Run", function(enabled)
-	fastRunEnabled = enabled
-	local hum = getCharParts()
-	if hum then
-		hum.WalkSpeed = enabled and 34 or 16
-	end
-end)
-
-setNoclipUI = createToggleBtn("Noclip", function(enabled)
-	noclipEnabled = enabled
-end)
-
-createActionBtn("Cerrar Sesión", function()
-	isLoggedIn = false
-	noclipEnabled = false
-	if setNoclipUI then setNoclipUI(false) end
-	menuFrame.Visible = false
-	loginFrame.Visible = true
-end)
-
--- Tecla F1 en PC para cerrar / abrir el menú
-UserInputService.InputBegan:Connect(function(input, _gameProcessed)
-	if input.KeyCode == Enum.KeyCode.F1 then
-		if not isLoggedIn then
-			loginFrame.Visible = not loginFrame.Visible
-		else
-			local nextVisible = not menuFrame.Visible
-			menuFrame.Visible = nextVisible
-			if not nextVisible then
-				noclipEnabled = false
-				if setNoclipUI then setNoclipUI(false) end
-			end
-		end
-	end
-end)
-
-RunService.RenderStepped:Connect(function(dt)
-	if not noclipEnabled then return end
-	local hum, hrp, char = getCharParts()
-	if not hum or not hrp or not char then return end
-
-	for _, part in ipairs(char:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.CanCollide = false
-		end
-	end
-
-	local moveDir = hum.MoveDirection
-	if moveDir.Magnitude > 0 then
-		hrp.CFrame = hrp.CFrame + (moveDir.Unit * noclipSpeed * dt)
-	elseif UserInputService:IsKeyDown(Enum.KeyCode.W) then
-		hrp.CFrame = hrp.CFrame + (workspace.CurrentCamera.CFrame.LookVector * noclipSpeed * dt)
-	end
-end)
-
-loginBtn.MouseButton1Click:Connect(function()
-	local name = userBox.Text ~= "" and userBox.Text or player.Name
-	clientLbl.Text = name .. " · Client"
-	isLoggedIn = true
-	loginFrame.Visible = false
-	menuFrame.Visible = true
-end)
+pad.
