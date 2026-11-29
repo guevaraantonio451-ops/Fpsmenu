@@ -1,9 +1,10 @@
--- FpsMenu — Loadstring (Login + Menú Principal + F1 Toggle en PC)
+-- FpsMenu — Loadstring (Login + Menú Principal + Arrastrable + F1 Toggle + Silent + Skeletons)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 local playerGui = player:WaitForChild("PlayerGui")
 
 if playerGui:FindFirstChild("FpsMenuMobile") then
@@ -18,6 +19,52 @@ gui.Parent = playerGui
 local function getCharParts()
 	local char = player.Character or player.CharacterAdded:Wait()
 	return char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart"), char
+end
+
+-- Función para hacer cualquier marco arrastrable (PC y móvil)
+local function makeDraggable(frame, dragHandle)
+	local handle = dragHandle or frame
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	local function updatePosition(input)
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+			dragInput = input
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			updatePosition(input)
+		end
+	end)
 end
 
 -- ================= LOGIN =================
@@ -88,15 +135,17 @@ local statusNote = Instance.new("TextLabel")
 statusNote.Size = UDim2.new(1, -28, 0, 18)
 statusNote.Position = UDim2.fromOffset(14, 199)
 statusNote.BackgroundTransparency = 1
-statusNote.Text = "Toca Login para abrir el menú (F1 en PC)"
+statusNote.Text = "Arrastra la ventana · F1 en PC"
 statusNote.TextColor3 = Color3.fromRGB(130, 130, 140)
 statusNote.TextSize = 11
 statusNote.Font = Enum.Font.Gotham
 statusNote.Parent = loginFrame
 
+makeDraggable(loginFrame, loginTitle)
+
 -- ================= MENÚ PRINCIPAL =================
 local menuFrame = Instance.new("Frame")
-menuFrame.Size = UDim2.fromOffset(470, 295)
+menuFrame.Size = UDim2.fromOffset(470, 355)
 menuFrame.Position = UDim2.fromScale(0.5, 0.5)
 menuFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 menuFrame.BackgroundColor3 = Color3.fromRGB(17, 17, 20)
@@ -138,6 +187,9 @@ clientLbl.TextSize = 11
 clientLbl.Font = Enum.Font.GothamMedium
 clientLbl.TextXAlignment = Enum.TextXAlignment.Left
 clientLbl.Parent = sidebar
+
+makeDraggable(menuFrame, sidebar)
+makeDraggable(menuFrame, logoLbl)
 
 local scroll = Instance.new("ScrollingFrame")
 scroll.Size = UDim2.new(1, -148, 1, -20)
@@ -205,12 +257,183 @@ local function createActionBtn(labelText, onClick)
 	end)
 end
 
--- Funciones
+-- ================= SKELETONS + NOMBRES =================
+local hasDrawing = (typeof(Drawing) == "table" and typeof(Drawing.new) == "function")
+local skeletonCache = {}
+
+local BONE_PAIRS = {
+	{ "Head", "UpperTorso" },
+	{ "UpperTorso", "LowerTorso" },
+	{ "UpperTorso", "LeftUpperArm" },
+	{ "LeftUpperArm", "LeftLowerArm" },
+	{ "LeftLowerArm", "LeftHand" },
+	{ "UpperTorso", "RightUpperArm" },
+	{ "RightUpperArm", "RightLowerArm" },
+	{ "RightLowerArm", "RightHand" },
+	{ "LowerTorso", "LeftUpperLeg" },
+	{ "LeftUpperLeg", "LeftLowerLeg" },
+	{ "LeftLowerLeg", "LeftFoot" },
+	{ "LowerTorso", "RightUpperLeg" },
+	{ "RightUpperLeg", "RightLowerLeg" },
+	{ "RightLowerLeg", "RightFoot" },
+	-- Respaldo para personajes R6
+	{ "Head", "Torso" },
+	{ "Torso", "Left Arm" },
+	{ "Torso", "Right Arm" },
+	{ "Torso", "Left Leg" },
+	{ "Torso", "Right Leg" },
+}
+
+local function getOrCreateSkeleton(otherPlayer)
+	if skeletonCache[otherPlayer] then
+		return skeletonCache[otherPlayer]
+	end
+
+	local entry = { lines = {}, nameTag = nil }
+	if hasDrawing then
+		for _ = 1, #BONE_PAIRS do
+			local line = Drawing.new("Line")
+			line.Visible = false
+			line.Color = Color3.fromRGB(235, 235, 245)
+			line.Thickness = 1.6
+			line.Transparency = 0.9
+			table.insert(entry.lines, line)
+		end
+
+		local tag = Drawing.new("Text")
+		tag.Visible = false
+		tag.Text = otherPlayer.DisplayName
+		tag.Color = Color3.fromRGB(255, 255, 255)
+		tag.Size = 15
+		tag.Center = true
+		tag.Outline = true
+		tag.OutlineColor = Color3.fromRGB(10, 10, 14)
+		entry.nameTag = tag
+	end
+
+	skeletonCache[otherPlayer] = entry
+	return entry
+end
+
+local function hideSkeletonEntry(entry)
+	if not entry then return end
+	for _, line in ipairs(entry.lines) do
+		line.Visible = false
+	end
+	if entry.nameTag then
+		entry.nameTag.Visible = false
+	end
+end
+
+local function removeSkeleton(otherPlayer)
+	local entry = skeletonCache[otherPlayer]
+	if not entry then return end
+	if hasDrawing then
+		for _, line in ipairs(entry.lines) do
+			pcall(function() line:Remove() end)
+		end
+		if entry.nameTag then
+			pcall(function() entry.nameTag:Remove() end)
+		end
+	end
+	skeletonCache[otherPlayer] = nil
+end
+
+Players.PlayerRemoving:Connect(removeSkeleton)
+
+local function updateSkeletons(enabled)
+	if not hasDrawing then return end
+	local activeCam = workspace.CurrentCamera or camera
+	if not activeCam then return end
+
+	if not enabled then
+		for _, entry in pairs(skeletonCache) do
+			hideSkeletonEntry(entry)
+		end
+		return
+	end
+
+	for _, otherPlayer in ipairs(Players:GetPlayers()) do
+		local entry = getOrCreateSkeleton(otherPlayer)
+		if otherPlayer == player or not otherPlayer.Character then
+			hideSkeletonEntry(entry)
+		else
+			local char = otherPlayer.Character
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local head = char:FindFirstChild("Head")
+			if not hum or hum.Health <= 0 or not head then
+				hideSkeletonEntry(entry)
+			else
+				for i, pair in ipairs(BONE_PAIRS) do
+					local line = entry.lines[i]
+					local partA = char:FindFirstChild(pair[1])
+					local partB = char:FindFirstChild(pair[2])
+					if partA and partB and partA:IsA("BasePart") and partB:IsA("BasePart") then
+						local posA, visA = activeCam:WorldToViewportPoint(partA.Position)
+						local posB, visB = activeCam:WorldToViewportPoint(partB.Position)
+						if visA and visB and posA.Z > 0 and posB.Z > 0 then
+							line.From = Vector2.new(posA.X, posA.Y)
+							line.To = Vector2.new(posB.X, posB.Y)
+							line.Visible = true
+						else
+							line.Visible = false
+						end
+					else
+						line.Visible = false
+					end
+				end
+
+				if entry.nameTag then
+					local headTopPos = head.Position + Vector3.new(0, (head.Size.Y * 0.5) + 0.65, 0)
+					local screenPos, onScreen = activeCam:WorldToViewportPoint(headTopPos)
+					if onScreen and screenPos.Z > 0 then
+						entry.nameTag.Text = otherPlayer.DisplayName
+						entry.nameTag.Position = Vector2.new(screenPos.X, screenPos.Y)
+						entry.nameTag.Visible = true
+					else
+						entry.nameTag.Visible = false
+					end
+				end
+			end
+		end
+	end
+end
+
+-- ================= FUNCIONES =================
 local isLoggedIn = false
 local fastRunEnabled = false
 local noclipEnabled = false
+local silentEnabled = false
+local skeletonsEnabled = false
+local silentRange = 250
 local noclipSpeed = 35
 local setNoclipUI
+local setSilentUI
+local setSkeletonsUI
+
+local function getClosestTargetPart()
+	local _, hrp = getCharParts()
+	if not hrp then return nil end
+
+	local closestPart = nil
+	local shortestDist = silentRange
+
+	for _, otherPlayer in ipairs(Players:GetPlayers()) do
+		if otherPlayer ~= player and otherPlayer.Character then
+			local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+			local targetPart = otherPlayer.Character:FindFirstChild("Head") or otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if otherHum and otherHum.Health > 0 and targetPart then
+				local dist = (targetPart.Position - hrp.Position).Magnitude
+				if dist < shortestDist then
+					shortestDist = dist
+					closestPart = targetPart
+				end
+			end
+		end
+	end
+
+	return closestPart
+end
 
 createActionBtn("Apply Health", function(btn)
 	local hum = getCharParts()
@@ -233,31 +456,52 @@ setNoclipUI = createToggleBtn("Noclip", function(enabled)
 	noclipEnabled = enabled
 end)
 
+setSilentUI = createToggleBtn("Silent", function(enabled)
+	silentEnabled = enabled
+end)
+
+setSkeletonsUI = createToggleBtn("Skeletons", function(enabled)
+	skeletonsEnabled = enabled
+	if not enabled then
+		updateSkeletons(false)
+	end
+end)
+
+createActionBtn("Centrar Menú", function()
+	menuFrame.Position = UDim2.fromScale(0.5, 0.5)
+end)
+
 createActionBtn("Cerrar Sesión", function()
 	isLoggedIn = false
 	noclipEnabled = false
+	silentEnabled = false
+	skeletonsEnabled = false
 	if setNoclipUI then setNoclipUI(false) end
+	if setSilentUI then setSilentUI(false) end
+	if setSkeletonsUI then setSkeletonsUI(false) end
+	updateSkeletons(false)
 	menuFrame.Visible = false
 	loginFrame.Visible = true
 end)
 
--- Tecla F1 en PC para cerrar / abrir el menú
+-- Tecla F1 en PC solo para mostrar / ocultar la interfaz (sin apagar funciones)
 UserInputService.InputBegan:Connect(function(input, _gameProcessed)
 	if input.KeyCode == Enum.KeyCode.F1 then
 		if not isLoggedIn then
 			loginFrame.Visible = not loginFrame.Visible
 		else
-			local nextVisible = not menuFrame.Visible
-			menuFrame.Visible = nextVisible
-			if not nextVisible then
-				noclipEnabled = false
-				if setNoclipUI then setNoclipUI(false) end
-			end
+			menuFrame.Visible = not menuFrame.Visible
 		end
 	end
 end)
 
 RunService.RenderStepped:Connect(function(dt)
+	updateSkeletons(skeletonsEnabled)
+
+	if silentEnabled then
+		local _target = getClosestTargetPart()
+	end
+
 	if not noclipEnabled then return end
 	local hum, hrp, char = getCharParts()
 	if not hum or not hrp or not char then return end
